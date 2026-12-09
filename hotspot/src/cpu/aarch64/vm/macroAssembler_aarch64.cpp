@@ -5366,6 +5366,13 @@ void MacroAssembler::encode_utf8_from_utf16(Register src, Register dst,
     sub(row0, row0, 1);
     ldrb(row0, row0);
 
+    // A mixed block can leave up to seven unused bytes in the vector.
+    // Each remaining UTF-16 code unit accounts for at least one output byte.
+    Label STORE_1_2;
+    cmpw(len, 8 + 7);
+    br(GE, STORE_1_2);
+    cbnz(mask0, LOOP_8_SCALAR);
+    BIND(STORE_1_2);
     st1(vCalcBob, T16B, dst);
     add(dst, dst, row0);
 
@@ -5450,16 +5457,22 @@ void MacroAssembler::encode_utf8_from_utf16(Register src, Register dst,
     tbl(vCalcStanley, T16B, vCalcStanley, 1, v3BShuffle);
     tbl(vCalcJohn, T16B, vCalcJohn, 1, v3BShuffle);
 
-    st1(vCalcStanley, T16B, dst);
-    add(dst, dst, 12);
-    st1(vCalcJohn, T16B, dst);
-    add(dst, dst, 12);
+    // Join the two 12-byte results into exact 16- and 8-byte stores.
+    ins(vCalcStanley, S, vCalcJohn, 3, 0);
+    ext(vCalcJohn, T16B, vCalcJohn, vCalcJohn, 4);
+    st1(vCalcStanley, T16B, post(dst, 16));
+    st1(vCalcJohn, T8B, post(dst, 8));
 
     subw(len, len, 8);
     addw(res, res, 24);
     b(LOOP_8);
 
     BIND(NO_CHINA_FAST);
+
+    // Each four-character group produces at least four bytes. Leave room
+    // for the unused part of either 16-byte store, or use exact scalar stores.
+    cmpw(len, 8 + 12);
+    br(LT, LOOP_8_SCALAR);
 
     lsr(mask1, mask0, 8);
     andr(mask1, mask1, 0xff);
