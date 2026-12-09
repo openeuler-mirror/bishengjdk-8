@@ -760,7 +760,9 @@ class UTF_8 extends Unicode
         // returns -1 if there is malformed char(s) and the
         // "action" for malformed input is not REPLACE.
         public int encode(char[] sa, int sp, int len, byte[] da) {
-            if (UTF_CONVERSION_INTRINSICS && len >= 24) {
+            // The intrinsic uses raw pointers. Keep Java array bounds checks
+            // when the destination may be too small for the encoded result.
+            if (UTF_CONVERSION_INTRINSICS && len >= 24 && 3L * len <= da.length) {
                 int ret = implEncodeUtf8FromUtf16(sa, sp, da, 0, len);
                 if (ret >= 0) {
                     return ret;
